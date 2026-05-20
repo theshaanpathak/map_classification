@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise HSI System - Remote Sensing Intelligence Dashboard</title>
+    
+    <!-- CSS Dependencies -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+    
+    <!-- JS Dependencies -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Outfit', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            950: '#030712',
+                            900: '#0b0f19',
+                            800: '#1e293b',
+                            700: '#334155',
+                        },
+                        indigo: {
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <style>
+        body {
+            background-color: #030712;
+            color: #f3f4f6;
+            font-family: 'Outfit', sans-serif;
+            overflow-x: hidden;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #030712;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #4f46e5;
+            border-radius: 99px;
+        }
+        .glass {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .gradient-text {
+            background: linear-gradient(135deg, #a5b4fc 0%, #6366f1 50%, #4f46e5 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .pulse-light {
+            box-shadow: 0 0 15px rgba(99, 102, 241, 0.6);
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { transform: scale(0.95); opacity: 0.8; }
+            50% { transform: scale(1.05); opacity: 1; }
+            100% { transform: scale(0.95); opacity: 0.8; }
+        }
+    </style>
+</head>
+<body class="dark bg-slate-950 min-h-screen text-slate-100">
+    <div id="root"></div>
+
+    <script type="text/babel">
+    {% raw %}
+        const { useState, useEffect, useRef } = React;
+
+        // Custom Icon Helper utilizing pre-loaded FontAwesome icons
+        function Icon({ name, className = "w-5 h-5", ...props }) {
+            const iconMap = {
+                "Satellite": "fa-solid fa-satellite",
+                "LogIn": "fa-solid fa-right-to-bracket",
+                "LayoutDashboard": "fa-solid fa-chart-line",
+                "Activity": "fa-solid fa-wave-square",
+                "Database": "fa-solid fa-database",
+                "Map": "fa-solid fa-map-location-dot",
+                "Layers": "fa-solid fa-chart-pie",
+                "FolderClosed": "fa-solid fa-folder",
+                "ChevronRight": "fa-solid fa-chevron-right",
+                "LogOut": "fa-solid fa-right-from-bracket",
+                "Percent": "fa-solid fa-percent",
+                "Cpu": "fa-solid fa-microchip",
+                "Server": "fa-solid fa-server",
+                "AlertCircle": "fa-solid fa-triangle-exclamation",
+                "AlertTriangle": "fa-solid fa-triangle-exclamation",
+                "Microscope": "fa-solid fa-microscope",
+                "UploadCloud": "fa-solid fa-cloud-arrow-up",
+                "Play": "fa-solid fa-play",
+                "Loader": "fa-solid fa-spinner animate-spin",
+                "BoxSelect": "fa-solid fa-vector-square"
+            };
+            const faClass = iconMap[name] || "fa-solid fa-circle";
+            return <i className={`${faClass} ${className} flex items-center justify-center`} {...props}></i>;
+        }
+
+        // Default Hierarchy Categories
+        const HIERARCHY = {
+            "Land Cover": ["Vegetation", "Forest", "Grassland", "Cropland", "Urban area", "Roads", "Buildings", "Bare soil", "Water bodies", "Infrastructure"],
+            "Indian Pines": ["Alfalfa", "Corn-notill", "Corn-mintill", "Corn", "Grass-pasture", "Grass-trees", "Grass-pasture-mowed", "Hay-windrowed", "Oats", "Soybean-notill", "Soybean-mintill", "Soybean-clean", "Wheat", "Woods", "Buildings-Grass-Trees-Drives", "Stone-Steel-Towers"],
+            "Pavia University": ["Asphalt", "Meadows", "Gravel", "Trees", "Painted metal sheets", "Bare Soil", "Bitumen", "Self-blocking Bricks", "Shadows"],
+            "Vegetation Health": ["Healthy vegetation", "Moderate stress", "Severe stress", "Dry vegetation", "Dense vegetation"],
+            "Agricultural Intelligence": ["Crop type", "Crop maturity", "Weed detection", "Disease risk", "Irrigation requirement", "Harvest readiness"],
+            "Urban Classification": ["Residential zones", "Commercial zones", "Roads", "Parking areas", "Industrial regions", "Construction zones"],
+            "Material Classification": ["Asphalt", "Concrete", "Metal", "Plastic", "Soil", "Vegetation", "Water", "Minerals"],
+            "Water Analysis": ["Clean water", "Polluted water", "Shallow water", "Deep water", "Algae-rich water"],
+            "Environmental": ["Deforestation", "Soil degradation", "Desertification", "Flood-prone", "Burned regions", "Pollution zones"],
+            "Anomalies": ["Unknown materials", "Spectral anomalies", "Rare objects", "Outlier regions", "Hazardous areas"]
+        };
+
+        function App() {
+            const [auth, setAuth] = useState(null); // {username, role, token}
+            const [loginData, setLoginData] = useState({ username: '', password: '' });
+            const [loginError, setLoginError] = useState('');
+            const [activeTab, setActiveTab] = useState('dashboard');
+            
+            // Dashboard Stats
+            const [stats, setStats] = useState({
+                total_processed: 0,
+                cnn_accuracy: 0.0,
+                gpu_usage: 0.0,
+                cpu_usage: 0.0,
+                inference_status: 'Checking...',
+                recent_alerts: []
+            });
+            
+            // Sidebar Navigation State
+            const [selectedClassFilter, setSelectedClassFilter] = useState('All');
+            const [targetOntology, setTargetOntology] = useState('extended');
+
+            // Inference Lab State
+            const [uploadFile, setUploadFile] = useState(null);
+            const [isProcessing, setIsProcessing] = useState(false);
+            const [result, setResult] = useState(null);
+            const [viewMode, setViewMode] = useState('rgb'); // rgb, cam, ndvi
+            const [history, setHistory] = useState([]);
+            
+            // Dataset Explorer State
+            const [explorerData, setExplorerData] = useState(null);
+            
+            // Comparison Lab State
+            const [comparisonData, setComparisonData] = useState([]);
+
+            // Ref references
+            const mapContainerRef = useRef(null);
+            const mapInstanceRef = useRef(null);
+            
+            // Charts instances
+            const pcaChartRef = useRef(null);
+            const spectralChartRef = useRef(null);
+            const compareChartRef = useRef(null);
+
+            useEffect(() => {
+                // Initialize default stats
+                fetchDashboardStats();
+                fetchHistory();
+                fetchExplorerData();
+                fetchComparisonData();
+            }, []);
+
+            const fetchDashboardStats = () => {
+                fetch('/api/dashboard/stats')
+                    .then(res => res.json())
+                    .then(data => setStats(data))
+                    .catch(err => console.error("Error loading stats", err));
+            };
+
+            const fetchHistory = () => {
+                fetch('/api/history')
+                    .then(res => res.json())
+                    .then(data => setHistory(data))
+                    .catch(err => console.error("Error loading history", err));
+            };
+
+            const fetchExplorerData = () => {
+                fetch('/api/dataset/explorer')
+                    .then(res => res.json())
+                    .then(data => setExplorerData(data))
+                    .catch(err => console.error("Error loading explorer", err));
+            };
+
+            const fetchComparisonData = () => {
+                fetch('/api/models/comparison')
+                    .then(res => res.json())
+                    .then(data => {
+                        setComparisonData(data);
+                        renderCompareChart(data);
+                    })
+                    .catch(err => console.error("Error loading comparison", err));
+            };
+
+            // Handle Authentication login
+            const handleLogin = (e) => {
+                e.preventDefault();
+                setLoginError('');
+                fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(loginData)
+                })
+                .then(res => {
+                    if (!res.ok) throw new Error("Invalid credentials");
+                    return res.json();
+                })
+                .then(data => {
+                    setAuth(data.user);
+                })
+                .catch(err => setLoginError(err.message));
+            };
+
+            // Handle Inference Form Submit
+            const handlePredictSubmit = (e) => {
+                e.preventDefault();
+                if (!uploadFile) return;
+                
+                setIsProcessing(true);
+                const formData = new FormData();
+                formData.append('file', uploadFile);
+                formData.append('dataset_target', targetOntology);
+
+                fetch('/api/predict', {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        setResult(data);
+                        fetchDashboardStats();
+                        fetchHistory();
+                        
+                        // Render PCA Chart & Spectral signatures
+                        setTimeout(() => {
+                            renderPcaChart(data.pca);
+                            renderSpectralChart(data.spectral_wavelengths, data.spectral_signatures);
+                        }, 200);
+                    } else {
+                        alert("Error: " + data.message);
+                    }
+                })
+                .catch(err => alert("Error communicating with backend pipeline"))
+                .finally(() => setIsProcessing(false));
+            };
+
+            // Render Charts
+            const renderPcaChart = (pca) => {
+                const ctx = document.getElementById('pcaChart');
+                if (!ctx) return;
+                
+                if (pcaChartRef.current) pcaChartRef.current.destroy();
+                
+                pcaChartRef.current = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: pca.map(p => p.pc),
+                        datasets: [{
+                            label: 'Explained Variance (%)',
+                            data: pca.map(p => p.variance),
+                            backgroundColor: 'rgba(99, 102, 241, 0.65)',
+                            borderColor: 'rgba(99, 102, 241, 1)',
+                            borderWidth: 2,
+                            borderRadius: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        plugins: { legend: { display: false } },
+                        scales: {
+                            y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8' } },
+                            x: { grid: { display: false }, ticks: { color: '#94a3b8' } }
+                        }
+                    }
+                });
+            };
+
+            const renderSpectralChart = (wavelengths, signatures) => {
+                const ctx = document.getElementById('spectralChart');
+                if (!ctx) return;
+                
+                if (spectralChartRef.current) spectralChartRef.current.destroy();
+                
+                const datasets = Object.keys(signatures).map((key, index) => {
+                    const colors = ['#38bdf8', '#34d399', '#f87171'];
+                    return {
+                        label: key,
+                        data: signatures[key],
+                        borderColor: colors[index % colors.length],
+                        borderWidth: 3,
+                        pointRadius: 2,
+                        tension: 0.3
+                    };
+                });
+
+                spectralChartRef.current = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: wavelengths,
+                        datasets: datasets
+                    },
+                    options: {
+                        responsive: true,
+                        scales: {
+                            y: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8' } },
+                            x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8' } }
+                        }
+                    }
+                });
+            };
+
+            const renderCompareChart = (data) => {
+                setTimeout(() => {
+                    const ctx = document.getElementById('compareChart');
+                    if (!ctx) return;
+                    
+                    if (compareChartRef.current) compareChartRef.current.destroy();
+                    
+                    compareChartRef.current = new Chart(ctx, {
+                        type: 'radar',
+                        data: {
+                            labels: data.map(d => d.name),
+                            datasets: [{
+                                label: 'Model Accuracy (%)',
+                                data: data.map(d => d.accuracy),
+                                backgroundColor: 'rgba(99, 102, 241, 0.2)',
+                                borderColor: 'rgba(99, 102, 241, 1)',
+                                borderWidth: 3
+                            }, {
+                                label: 'F1 Score (scaled x 100)',
+                                data: data.map(d => d.f1 * 100),
+                                backgroundColor: 'rgba(52, 211, 153, 0.2)',
+                                borderColor: 'rgba(52, 211, 153, 1)',
+                                borderWidth: 3
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            scales: {
+                                r: {
+                                    angleLines: { color: 'rgba(255, 255, 255, 0.05)' },
+                                    grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                                    pointLabels: { color: '#94a3b8' },
+                                    ticks: { backdropColor: 'transparent', color: '#94a3b8' }
+                                }
+                            }
+                        }
+                    });
+                }, 200);
+            };
+
+            // Initialize GIS Map (Leaflet)
+            useEffect(() => {
+                if (activeTab === 'gis' && mapContainerRef.current) {
+                    if (mapInstanceRef.current) return; // Map already loaded
+
+                    // Setup Leaflet map instance
+                    const map = L.map(mapContainerRef.current).setView([40.7128, -74.0060], 11);
+                    mapInstanceRef.current = map;
+
+                    // Load dark themed map layer
+                    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                        attribution: '&copy; CartoDB contributors'
+                    }).addTo(map);
+
+                    // Add simulated crop area overlays
+                    const circles = [
+                        { coords: [40.7128, -74.0060], name: "Field Alpha (Soybean Health Index: 0.82)", color: "#10b981" },
+                        { coords: [40.7300, -73.9900], name: "Anomaly Hub (Spectral Outlier Detected)", color: "#ef4444" },
+                        { coords: [40.6900, -74.0200], name: "Residential Asphalt (Pavia Target Area)", color: "#3b82f6" }
+                    ];
+
+                    circles.forEach(c => {
+                        L.circle(c.coords, {
+                            color: c.color,
+                            fillColor: c.color,
+                            fillOpacity: 0.35,
+                            radius: 1200
+                        }).addTo(map).bindPopup(c.name);
+                    });
+                }
+            }, [activeTab]);
+
+            // Filter active bounding boxes
+            const filteredDetections = result ? result.detections.filter(det => {
+                if (selectedClassFilter === 'All') return true;
+                return det.category === selectedClassFilter || det.subcategory === selectedClassFilter;
+            }) : [];
+
+            // Loading screen before Login
+            if (!auth) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 relative overflow-hidden">
+                        <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(ellipse_at_center,rgba(99,102,241,0.15),transparent_60%)] pointer-events-none"></div>
+                        <div className="glass max-w-md w-full p-8 rounded-2xl border border-slate-800 shadow-2xl relative z-10">
+                            <div className="text-center mb-8">
+                                <div className="inline-flex p-3 rounded-2xl bg-indigo-500/10 text-indigo-500 mb-4 pulse-light">
+                                    <Icon name="Satellite" className="w-8 h-8" />
+                                </div>
+                                <h1 className="text-3xl font-extrabold tracking-tight gradient-text mb-2">HSI Remote Sensing</h1>
+                                <p className="text-slate-400 text-sm">Enterprise Intelligence Platform</p>
+                            </div>
+                            
+                            {loginError && (
+                                <div className="mb-4 p-3 bg-red-950/20 border border-red-500/30 text-red-400 rounded-lg text-sm flex items-center">
+                                    <Icon name="AlertTriangle" className="w-5 h-5 mr-2" /> {loginError}
+                                </div>
+                            )}
+
+                            <form onSubmit={handleLogin} className="space-y-6">
+                                <div>
+                                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Username</label>
+                                    <input 
+                                        type="text" 
+                                        required
+                                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-indigo-500" 
+                                        placeholder="admin"
+                                        value={loginData.username}
+                                        onChange={(e) => setLoginData({...loginData, username: e.target.value})}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Password</label>
+                                    <input 
+                                        type="password" 
+                                        required
+                                        className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-indigo-500" 
+                                        placeholder="••••••••"
+                                        value={loginData.password}
+                                        onChange={(e) => setLoginData({...loginData, password: e.target.value})}
+                                    />
+                                </div>
+                                <button type="submit" className="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl transition shadow-lg shadow-indigo-600/20 flex items-center justify-center">
+                                    <Icon name="LogIn" className="w-5 h-5 mr-2" /> Initialize Dashboard
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen flex flex-col md:flex-row bg-slate-950">
+                    {/* LEFT CLASSIFICATION SIDEBAR */}
+                    <aside className="w-full md:w-80 bg-slate-900 border-r border-slate-800/80 flex flex-col relative z-20 shrink-0">
+                        <div className="p-6 border-b border-slate-800 flex items-center space-x-3">
+                            <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-400">
+                                <Icon name="Satellite" className="w-6 h-6" />
+                            </div>
+                            <div>
+                                <h2 className="font-extrabold text-lg text-white">HSI Platform</h2>
+                                <span className="text-xs text-indigo-400 font-mono tracking-wider">SECURE LINK</span>
+                            </div>
+                        </div>
+
+                        {/* Sidebar Menu Options */}
+                        <div className="flex-1 overflow-y-auto p-4 space-y-6">
+                            <div>
+                                <span className="text-xs font-bold text-slate-500 uppercase tracking-widest px-2">Navigation</span>
+                                <nav className="mt-2 space-y-1">
+                                    <button onClick={() => setActiveTab('dashboard')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === 'dashboard' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400'}`}>
+                                        <Icon name="LayoutDashboard" className="w-5 h-5" />
+                                        <span>Dashboard</span>
+                                    </button>
+                                    <button onClick={() => { setActiveTab('inference'); setTimeout(() => { if (result) { renderPcaChart(result.pca); renderSpectralChart(result.spectral_wavelengths, result.spectral_signatures); } }, 200); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === 'inference' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400'}`}>
+                                        <Icon name="Activity" className="w-5 h-5" />
+                                        <span>Inference Lab</span>
+                                    </button>
+                                    <button onClick={() => setActiveTab('explorer')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === 'explorer' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400'}`}>
+                                        <Icon name="Database" className="w-5 h-5" />
+                                        <span>Dataset Explorer</span>
+                                    </button>
+                                    <button onClick={() => setActiveTab('gis')} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === 'gis' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400'}`}>
+                                        <Icon name="Map" className="w-5 h-5" />
+                                        <span>GIS Spatial Map</span>
+                                    </button>
+                                    <button onClick={() => { setActiveTab('comparison'); fetchComparisonData(); }} className={`w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === 'comparison' ? 'bg-indigo-600 text-white shadow-lg' : 'hover:bg-slate-800 text-slate-400'}`}>
+                                        <Icon name="Layers" className="w-5 h-5" />
+                                        <span>Comparison Lab</span>
+                                    </button>
+                                </nav>
+                            </div>
+
+                            {/* Classification Tree / Sidebar Interactive filter */}
+                            <div>
+                                <span className="text-xs font-bold text-slate-500 uppercase tracking-widest px-2">Classification Taxonomy</span>
+                                <div className="mt-2 space-y-4">
+                                    <button 
+                                        onClick={() => setSelectedClassFilter('All')}
+                                        className={`w-full text-left px-3 py-2 rounded-lg text-sm flex items-center justify-between ${selectedClassFilter === 'All' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-400 hover:bg-slate-800'}`}
+                                    >
+                                        <span className="font-semibold"><i className="fa-solid fa-eye mr-2"></i>Show All Detections</span>
+                                        <Icon name="ChevronRight" className="w-4 h-4" />
+                                    </button>
+                                    
+                                    <div className="space-y-1 max-h-[300px] overflow-y-auto pr-1">
+                                        {Object.keys(HIERARCHY).map(category => (
+                                            <div key={category} className="space-y-1">
+                                                <button 
+                                                    onClick={() => setSelectedClassFilter(category)}
+                                                    className={`w-full text-left px-2 py-1.5 rounded text-xs font-bold flex items-center transition ${selectedClassFilter === category ? 'text-indigo-400 bg-slate-800' : 'text-slate-500 hover:text-slate-300'}`}
+                                                >
+                                                    <Icon name="FolderClosed" className="w-3.5 h-3.5 mr-1.5" />
+                                                    {category}
+                                                </button>
+                                                <div className="pl-4 border-l border-slate-800/80 ml-3 space-y-1">
+                                                    {HIERARCHY[category].map(sub => (
+                                                        <button 
+                                                            key={sub} 
+                                                            onClick={() => setSelectedClassFilter(sub)}
+                                                            className={`w-full text-left block text-[11px] py-0.5 px-1 rounded transition ${selectedClassFilter === sub ? 'text-indigo-400 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+                                                        >
+                                                            • {sub}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div className="p-4 border-t border-slate-800 bg-slate-900/50 flex items-center justify-between">
+                            <div className="flex items-center space-x-3">
+                                <div className="w-9 h-9 rounded-full bg-slate-800 flex items-center justify-center font-bold text-indigo-400 border border-indigo-500/20">A</div>
+                                <div>
+                                    <h4 className="text-sm font-semibold text-white">{auth.username}</h4>
+                                    <span className="text-xs text-slate-400">{auth.role}</span>
+                                </div>
+                            </div>
+                            <button onClick={() => setAuth(null)} className="p-2 text-slate-500 hover:text-red-400 rounded-lg transition">
+                                <Icon name="LogOut" className="w-5 h-5" />
+                            </button>
+                        </div>
+                    </aside>
+
+                    {/* MAIN CONTENT AREA */}
+                    <main className="flex-1 p-6 md:p-8 flex flex-col space-y-8 overflow-y-auto">
+                        {/* HEADER NAVBAR */}
+                        <header className="flex flex-col md:flex-row md:items-center md:justify-between space-y-4 md:space-y-0">
+                            <div>
+                                <h1 className="text-3xl font-extrabold text-white tracking-tight">
+                                    {activeTab === 'dashboard' && "Remote Sensing Intelligence Center"}
+                                    {activeTab === 'inference' && "Real-Time Inference & PCA Lab"}
+                                    {activeTab === 'explorer' && "Indian Pines & Pavia Dataset Explorer"}
+                                    {activeTab === 'gis' && "GIS Area Map Overlays"}
+                                    {activeTab === 'comparison' && "Model Performance & Benchmarking"}
+                                </h1>
+                                <p className="text-slate-400 text-sm mt-1">Satellite Hyperspectral Classification Platform</p>
+                            </div>
+                            
+                            <div className="flex items-center space-x-4">
+                                <div className="flex items-center px-4 py-2 bg-slate-900 border border-slate-800 rounded-xl space-x-2">
+                                    <span className={`w-2.5 h-2.5 rounded-full ${stats.inference_status === 'Online' ? 'bg-emerald-500 shadow-md shadow-emerald-500/50' : 'bg-amber-500'}`}></span>
+                                    <span className="text-xs font-semibold text-slate-300">GPU Inference: {stats.inference_status}</span>
+                                </div>
+                            </div>
+                        </header>
+
+                        {/* DASHBOARD TAB */}
+                        {activeTab === 'dashboard' && (
+                            <div className="space-y-8 animate-fadeIn">
+                                {/* METRIC CARDS */}
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                                    <div className="glass p-6 rounded-2xl shadow-xl flex items-center justify-between border border-slate-800/80">
+                                        <div>
+                                            <span className="text-slate-400 text-xs font-bold uppercase tracking-wider">Processed Images</span>
+                                            <h3 className="text-3xl font-extrabold text-white mt-2">{stats.total_processed}</h3>
+                                        </div>
+                                        <div className="p-3 bg-indigo-500/10 text-indigo-400 rounded-2xl">
+                                            <Icon name="Activity" className="w-8 h-8" />
+                                        </div>
+                                    </div>
+                                    <div className="glass p-6 rounded-2xl shadow-xl flex items-center justify-between border border-slate-800/80">
+                                        <div>
+                                            <span className="text-slate-400 text-xs font-bold uppercase tracking-wider">CNN Accuracy</span>
+                                            <h3 className="text-3xl font-extrabold text-white mt-2">{stats.cnn_accuracy}%</h3>
+                                        </div>
+                                        <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-2xl">
+                                            <Icon name="Percent" className="w-8 h-8" />
+                                        </div>
+                                    </div>
+                                    <div className="glass p-6 rounded-2xl shadow-xl flex items-center justify-between border border-slate-800/80">
+                                        <div>
+                                            <span className="text-slate-400 text-xs font-bold uppercase tracking-wider">GPU Temp/Load</span>
+                                            <h3 className="text-3xl font-extrabold text-white mt-2">{stats.gpu_usage}%</h3>
+                                        </div>
+                                        <div className="p-3 bg-cyan-500/10 text-cyan-400 rounded-2xl">
+                                            <Icon name="Cpu" className="w-8 h-8" />
+                                        </div>
+                                    </div>
+                                    <div className="glass p-6 rounded-2xl shadow-xl flex items-center justify-between border border-slate-800/80">
+                                        <div>
+                                            <span className="text-slate-400 text-xs font-bold uppercase tracking-wider">Platform Load</span>
+                                            <h3 className="text-3xl font-extrabold text-white mt-2">{stats.cpu_usage}%</h3>
+                                        </div>
+                                        <div className="p-3 bg-purple-500/10 text-purple-400 rounded-2xl">
+                                            <Icon name="Server" className="w-8 h-8" />
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* SECOND ROW: ALERTS AND QUICK PANEL */}
+                                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                                    <div className="glass p-6 rounded-2xl border border-slate-800/80 col-span-2">
+                                        <h3 className="font-extrabold text-lg text-white mb-4 flex items-center">
+                                            <Icon name="AlertCircle" className="w-5 h-5 mr-2 text-indigo-400" /> Platform Security & Crop Health Alerts
+                                        </h3>
+                                        <div className="space-y-4">
+                                            {stats.recent_alerts.map(a => (
+                                                <div key={a.id} className="p-4 rounded-xl bg-slate-900 border border-slate-800 flex items-start space-x-3">
+                                                    <span className={`w-2 h-2 mt-1.5 rounded-full shrink-0 ${a.type === 'danger' ? 'bg-red-500' : a.type === 'warning' ? 'bg-amber-500' : 'bg-cyan-500'}`}></span>
+                                                    <div className="flex-1">
+                                                        <p className="text-sm font-semibold text-white">{a.message}</p>
+                                                        <span className="text-[10px] text-slate-500 font-mono mt-1 block">{a.time}</span>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="glass p-6 rounded-2xl border border-slate-800/80 flex flex-col justify-between">
+                                        <div>
+                                            <h3 className="font-extrabold text-lg text-white mb-2">Explainable AI (XAI)</h3>
+                                            <p className="text-slate-400 text-sm">Grad-CAM mapping decomposes high-dimensional features to show exactly which HSI bands trigger active classifications.</p>
+                                        </div>
+                                        <button onClick={() => setActiveTab('inference')} className="w-full mt-6 py-3 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl transition border border-slate-700 flex items-center justify-center">
+                                            <Icon name="Microscope" className="w-5 h-5 mr-2" /> Launch XAI Analyzer
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* INFERENCE LAB TAB */}
+                        {activeTab === 'inference' && (
+                            <div className="space-y-8 animate-fadeIn">
+                                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                                    {/* UPLOADER */}
+                                    <div className="glass p-6 rounded-2xl border border-slate-800/80 col-span-1 h-fit">
+                                        <h3 className="font-extrabold text-lg text-white mb-4">Ingestion Portal</h3>
+                                        <form onSubmit={handlePredictSubmit} className="space-y-6">
+                                            <div className="border-2 border-dashed border-slate-800 rounded-2xl p-6 text-center hover:border-indigo-500 transition cursor-pointer relative bg-slate-900/35">
+                                                <input 
+                                                    type="file" 
+                                                    required
+                                                    className="absolute inset-0 opacity-0 cursor-pointer"
+                                                    onChange={(e) => setUploadFile(e.target.files[0])}
+                                                />
+                                                <div className="flex flex-col items-center">
+                                                    <Icon name="UploadCloud" className="w-12 h-12 text-indigo-400 mb-3" />
+                                                    <span className="text-sm font-semibold text-slate-200">{uploadFile ? uploadFile.name : "Upload Satellite Image"}</span>
+                                                    <span className="text-xs text-slate-500 mt-1">Accepts RGB images or raw .mat files</span>
+                                                </div>
+                                            </div>
+
+                                            <div>
+                                                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Target Ontology</label>
+                                                <select 
+                                                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 text-slate-100 focus:outline-none focus:border-indigo-500 text-sm"
+                                                    value={targetOntology}
+                                                    onChange={(e) => setTargetOntology(e.target.value)}
+                                                >
+                                                    <option value="extended">Extended Taxonomy (All Classes)</option>
+                                                    <option value="indian_pines">Indian Pines (16 Classes)</option>
+                                                    <option value="pavia">Pavia University (9 Classes)</option>
+                                                </select>
+                                            </div>
+
+                                            <button 
+                                                type="submit" 
+                                                disabled={isProcessing}
+                                                className={`w-full py-3 text-white font-bold rounded-xl transition shadow-lg flex items-center justify-center ${isProcessing ? 'bg-indigo-800 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-500 shadow-indigo-600/20'}`}
+                                            >
+                                                <Icon name={isProcessing ? "Loader" : "Play"} className={`w-5 h-5 mr-2 ${isProcessing && 'animate-spin'}`} />
+                                                {isProcessing ? "Running CNN Pipeline..." : "Process Imagery"}
+                                            </button>
+                                        </form>
+                                    </div>
+
+                                    {/* CLASSIFICATION RESULT VIEWER */}
+                                    <div className="glass rounded-2xl border border-slate-800/80 col-span-2 overflow-hidden flex flex-col">
+                                        <div className="px-6 py-4 bg-slate-900/80 border-b border-slate-800 flex justify-between items-center">
+                                            <h3 className="font-extrabold text-lg text-white">Spatial Classification Matrix</h3>
+                                            
+                                            {/* Layer switches */}
+                                            {result && (
+                                                <div className="flex space-x-2">
+                                                    <button onClick={() => setViewMode('rgb')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${viewMode === 'rgb' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>Composite RGB</button>
+                                                    <button onClick={() => setViewMode('cam')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${viewMode === 'cam' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>XAI Attention</button>
+                                                    <button onClick={() => setViewMode('ndvi')} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${viewMode === 'ndvi' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-400 hover:bg-slate-700'}`}>NDVI Health</button>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="flex-1 bg-black p-4 flex items-center justify-center min-h-[400px]">
+                                            {result ? (
+                                                <div className="relative d-inline-block max-h-[500px]">
+                                                    {viewMode === 'rgb' && <img src={`/static/uploads/${result.filename}`} className="max-h-[500px] object-contain rounded" />}
+                                                    {viewMode === 'cam' && <img src={`/static/outputs/${result.cam_filename}`} className="max-h-[500px] object-contain rounded" />}
+                                                    {viewMode === 'ndvi' && <img src={`/static/outputs/${result.ndvi_filename}`} className="max-h-[500px] object-contain rounded font-semibold text-slate-500" />}
+
+                                                    {/* Frontend Overlaid boxes for dynamic filtering */}
+                                                    {filteredDetections.map((det, index) => (
+                                                        <div 
+                                                            key={index}
+                                                            className="absolute border-2 transition-all duration-300"
+                                                            style={{
+                                                                left: `${det.x_pct}%`,
+                                                                top: `${det.y_pct}%`,
+                                                                width: `${det.w_pct}%`,
+                                                                height: `${det.h_pct}%`,
+                                                                borderColor: det.color,
+                                                                backgroundColor: det.color.replace('rgb', 'rgba').replace(')', ', 0.25)')
+                                                            }}
+                                                        >
+                                                            <div className="absolute top-[-24px] left-[-2px] px-2 py-0.5 text-[10px] font-extrabold text-white whitespace-nowrap rounded-t border-t border-x" style={{ backgroundColor: det.color, borderColor: det.color }}>
+                                                                {det.subcategory} ({det.confidence}%)
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <div className="text-center text-slate-600">
+                                                    <Icon name="BoxSelect" className="w-16 h-16 mx-auto mb-3" />
+                                                    <p className="font-semibold text-sm">Upload satellite imagery to trigger deep inference.</p>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* SPECTRAL AND PCA ANALYSIS GRAPHS */}
+                                {result && (
+                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fadeIn">
+                                        <div className="glass p-6 rounded-2xl border border-slate-800">
+                                            <h4 className="font-extrabold text-base text-white mb-4">Spectral Signature Reflectance Wavelengths</h4>
+                                            <canvas id="spectralChart"></canvas>
+                                        </div>
+                                        <div className="glass p-6 rounded-2xl border border-slate-800">
+                                            <h4 className="font-extrabold text-base text-white mb-4">PCA Explained Variance Ratio</h4>
+                                            <canvas id="pcaChart"></canvas>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* DATASET EXPLORER TAB */}
+                        {activeTab === 'explorer' && explorerData && (
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fadeIn">
+                                {/* Indian Pines */}
+                                <div className="glass p-6 rounded-2xl border border-slate-800">
+                                    <h3 className="font-extrabold text-lg text-white mb-2">{explorerData.indian_pines.name}</h3>
+                                    <p className="text-slate-400 text-sm mb-4">{explorerData.indian_pines.description}</p>
+                                    
+                                    <div className="grid grid-cols-2 gap-4 mb-6">
+                                        {Object.keys(explorerData.indian_pines.metadata).map(k => (
+                                            <div key={k} className="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+                                                <span className="text-slate-500 text-xs">{k}</span>
+                                                <h5 className="font-bold text-sm mt-1 text-white">{explorerData.indian_pines.metadata[k]}</h5>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <h4 className="font-bold text-sm text-slate-400 uppercase tracking-wider mb-3">Ground Truth Class Pixels</h4>
+                                    <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                                        {explorerData.indian_pines.classes.map((cls, idx) => (
+                                            <div key={cls} className="flex justify-between items-center py-2 px-3 bg-slate-900/50 rounded border border-slate-800/40 text-xs">
+                                                <span className="text-slate-300 font-semibold">{cls}</span>
+                                                <span className="font-mono text-slate-500">{explorerData.indian_pines.distribution[idx]} px</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+
+                                {/* Pavia University */}
+                                <div className="glass p-6 rounded-2xl border border-slate-800">
+                                    <h3 className="font-extrabold text-lg text-white mb-2">{explorerData.pavia_university.name}</h3>
+                                    <p className="text-slate-400 text-sm mb-4">{explorerData.pavia_university.description}</p>
+
+                                    <div className="grid grid-cols-2 gap-4 mb-6">
+                                        {Object.keys(explorerData.pavia_university.metadata).map(k => (
+                                            <div key={k} className="p-3 bg-slate-900 border border-slate-800 rounded-xl">
+                                                <span className="text-slate-500 text-xs">{k}</span>
+                                                <h5 className="font-bold text-sm mt-1 text-white">{explorerData.pavia_university.metadata[k]}</h5>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    <h4 className="font-bold text-sm text-slate-400 uppercase tracking-wider mb-3">Ground Truth Class Pixels</h4>
+                                    <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
+                                        {explorerData.pavia_university.classes.map((cls, idx) => (
+                                            <div key={cls} className="flex justify-between items-center py-2 px-3 bg-slate-900/50 rounded border border-slate-800/40 text-xs">
+                                                <span className="text-slate-300 font-semibold">{cls}</span>
+                                                <span className="font-mono text-slate-500">{explorerData.pavia_university.distribution[idx]} px</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* GIS OVERLAYS TAB */}
+                        {activeTab === 'gis' && (
+                            <div className="glass rounded-2xl border border-slate-800/80 overflow-hidden flex flex-col h-[600px] animate-fadeIn">
+                                <div className="px-6 py-4 bg-slate-900/80 border-b border-slate-800 flex justify-between items-center">
+                                    <h3 className="font-extrabold text-lg text-white">Leaflet HSI Regional GIS Overlays</h3>
+                                    <span className="text-xs text-slate-400">Interactive Polygon Drawing Enabled</span>
+                                </div>
+                                <div ref={mapContainerRef} className="flex-1 w-full z-10"></div>
+                            </div>
+                        )}
+
+                        {/* MODEL BENCHMARKS / COMPARISON TAB */}
+                        {activeTab === 'comparison' && (
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 animate-fadeIn">
+                                <div className="glass p-6 rounded-2xl border border-slate-800 col-span-2">
+                                    <h3 className="font-extrabold text-lg text-white mb-4">Deep Learning Architecture Metrics</h3>
+                                    <div className="w-full">
+                                        <canvas id="compareChart" className="max-h-[400px] mx-auto"></canvas>
+                                    </div>
+                                </div>
+
+                                <div className="glass p-6 rounded-2xl border border-slate-800 flex flex-col justify-between">
+                                    <div>
+                                        <h3 className="font-bold text-lg text-white mb-4">Architecture Legend</h3>
+                                        <div className="space-y-4 text-xs">
+                                            {comparisonData.map(d => (
+                                                <div key={d.name} className="p-3 bg-slate-900 rounded-xl border border-slate-800 flex justify-between items-center">
+                                                    <div>
+                                                        <h5 className="font-bold text-slate-200">{d.name}</h5>
+                                                        <span className="text-slate-500 font-mono">Footprint: {d.gpu_usage}</span>
+                                                    </div>
+                                                    <span className="font-extrabold text-indigo-400">{d.accuracy}%</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    {% endraw %}
+    </script>
+</body>
+</html>

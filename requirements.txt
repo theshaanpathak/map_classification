@@ -1,0 +1,11 @@
+tensorflow
+Flask
+scipy
+numpy
+scikit-learn
+matplotlib
+spectral
+opencv-python-headless
+rasterio
+Pillow
+h5py
